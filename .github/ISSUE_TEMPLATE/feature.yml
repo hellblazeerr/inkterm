@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest an improvement to the reading experience.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the current workflow and where it gets in your way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would improve it?
+      description: Describe the behavior you would expect, including any relevant controls or document formats.
+    validations:
+      required: true

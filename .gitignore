@@ -1,0 +1,14 @@
+/target/
+/CHANGELOG.md
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+/library.json
+/settings.json
+/theme.json
+/zlibrary.url
+.idea/
+*.swp
+.DS_Store

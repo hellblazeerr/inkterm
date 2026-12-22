@@ -1,0 +1,34 @@
+name: Bug report
+description: Report a reproducible problem in the library, reader or online catalog.
+body:
+  - type: markdown
+    attributes:
+      value: For sensitive issues, follow SECURITY.md. Remove personal paths, tokens and private catalog URLs.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: Cargo.toml version or git rev-parse --short HEAD
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, terminal, terminal size, file format and whether you use tmux, SSH or a graphics override.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the command, keys pressed and a small shareable example if available.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual results
+      description: Include any error message. For performance issues, note the build profile and file size.
+    validations:
+      required: true

@@ -1,0 +1,39 @@
+name: Rust checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - name: Check formatting
+        run: cargo +stable fmt --all --check
+      - name: Check Linux launcher
+        run: |
+          if ! command -v desktop-file-validate >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y desktop-file-utils
+          fi
+          sh -n packaging/linux/install.sh
+          desktop-file-validate packaging/linux/inkterm.desktop
+      - name: Lint
+        run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo +stable test --locked
+      - name: Build release binary
+        run: cargo +stable build --release --locked
+      - name: Verify the packaged crate builds
+        run: cargo +stable package --locked
