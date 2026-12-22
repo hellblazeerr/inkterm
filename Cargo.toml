@@ -23,7 +23,7 @@ include = [
 
 [dependencies]
 anyhow = "1"
-base64 = "0.22"
+base64 = "0.23"
 crossterm = "0.28"
 dirs = "6"
 html2text = "0.16"
