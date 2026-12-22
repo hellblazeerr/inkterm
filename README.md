@@ -1,6 +1,6 @@
 # <img src="assets/inkterm.svg" width="48" alt=""> Inkterm
 
-[Screenshots](#screenshots) · [Quick start](#quick-start) · [Z-Library CLI](#z-library-cli) · [User guide](docs/usage.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Quick start](#quick-start) · [Screenshots](#screenshots) · [Z-Library CLI](#z-library-cli) · [User guide](docs/usage.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 Read ebooks, documents and comics in the terminal. Built with Rust and Ratatui, Inkterm combines a local **Library** with an **Online** catalog browser.
 
@@ -9,6 +9,25 @@ Read ebooks, documents and comics in the terminal. Built with Rust and Ratatui, 
 - Search text, jump to chapters and view embedded EPUB illustrations.
 - Browse Project Gutenberg, Z-Library and OPDS catalogs, then download books to your library.
 - Preview seven built-in themes or edit a custom palette while you read.
+
+## Quick start
+
+With [Rust and Cargo](https://rustup.rs/) installed, run this from any directory to install Inkterm from [crates.io](https://crates.io/crates/inkterm):
+
+```sh
+cargo install inkterm
+```
+
+Run `inkterm` to open the Library, or pass a file or folder:
+
+```sh
+inkterm "My Book.epub"  # Open a book and resume reading
+inkterm ~/Books         # Watch a folder and its subfolders
+```
+
+Press `Esc` to return to the Library or `q` to save and quit. Inkterm remembers [watched folders](docs/usage.md#watched-folders) across launches.
+
+If a dependency fails to build, try `cargo install inkterm --locked` to use the versions tested with the release. See [runtime requirements](#formats-and-requirements) for PDF, CBR and online support, or [Linux file managers](#linux-file-managers) to add **Open With → Inkterm**.
 
 ## Screenshots
 
@@ -26,33 +45,20 @@ Read ebooks, documents and comics in the terminal. Built with Rust and Ratatui, 
 
 <sub>Captured in a fullscreen Kitty terminal with Inkterm’s Midnight theme. The featured text and artwork belong to their respective rights holders and are excluded from Inkterm’s MIT license.</sub>
 
-## Quick start
+## Install from source
 
-Install [stable Rust](https://rustup.rs/), then run this from the repository root to try the included user guide as your first book:
-
-```sh
-cargo run --release --locked -- docs/usage.md
-```
-
-The guide opens directly in the reader. Press `c` to browse headings, `Esc` to return to the Library or `q` to save and quit. Omit the path to reopen your library, or pass multiple files and directories after `--`:
+To build the latest code from GitHub:
 
 ```sh
-cargo run --release --locked -- ~/Books ./notes.md
-```
-
-To install the `inkterm` command:
-
-```sh
+git clone https://github.com/hellblazeerr/inkterm.git
+cd inkterm
 cargo install --path . --locked
-inkterm "My Book.epub"
-inkterm ~/Books
+inkterm docs/usage.md
 ```
 
-Passing a directory adds it to your [watched folders](docs/usage.md#watched-folders). Inkterm scans its subfolders and remembers it across launches. Run `inkterm` without arguments to return to the library.
+## Linux file managers
 
-### Linux file managers
-
-After installing the command, install `desktop-file-utils` from your distribution and run this from the checkout:
+The optional launcher works with either installation method. Install `desktop-file-utils` from your distribution, [clone the repository](#install-from-source) if needed, and run this from its root:
 
 ```sh
 sh packaging/linux/install.sh
