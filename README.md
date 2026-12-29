@@ -4,6 +4,8 @@
 
 Read ebooks, documents and comics in the terminal. Built with Rust and Ratatui, Inkterm combines a local **Library** with an **Online** catalog browser.
 
+> **Compatibility:** Inkterm targets **Linux and macOS**. Windows is unsupported. For full-resolution covers, illustrations, PDFs and comics, use a terminal that supports the Kitty graphics protocol, such as [Kitty](https://sw.kovidgoyal.net/kitty/), [Ghostty](https://ghostty.org/) or [WezTerm](https://wezterm.org/). Other terminals can still display text and use colored block characters for images.
+
 - Watch a folder for new books. Browse subfolders by cover or search the whole library.
 - Read in single-page, two-page or fullscreen mode. Save bookmarks and resume where you left off.
 - Search text, jump to chapters and view embedded EPUB illustrations.
@@ -77,7 +79,7 @@ Right-click a supported document and choose **Open With → Inkterm**. The insta
 | Gutenberg, OPDS and direct URLs | `curl` |
 | [Z-Library](docs/usage.md#z-library) | [heartleo/zlib](https://github.com/heartleo/zlib) on `PATH`; run `zlib login` once |
 
-Run directly in Kitty for full-resolution covers, PDFs and comics. Terminals without Kitty graphics use a color half-block preview. Set `INKTERM_KITTY=1` to force Kitty graphics or `INKTERM_KITTY=0` to disable them.
+Inkterm detects Kitty, Ghostty and WezTerm automatically. Run directly in the terminal for full-resolution images. Inside tmux or GNU Screen, Inkterm defaults to half-block previews. Set `INKTERM_KITTY=1` to force the graphics protocol or `INKTERM_KITTY=0` to disable it.
 
 ### Z-Library CLI
 
