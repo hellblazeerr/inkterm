@@ -202,11 +202,12 @@ impl App {
             "Unsupported file: {}",
             path.display()
         );
+        let (title, content) = books::open(path, title)?;
         self.reader = Some(Reader::new(
             title,
             None,
             path.to_owned(),
-            books::open(path)?,
+            content,
             0,
             self.width,
             self.art.local_kitty,
@@ -273,11 +274,12 @@ impl App {
         let Some(b) = self.books.get(self.selected) else {
             return Ok(());
         };
+        let (title, content) = books::open(&b.path, b.title.clone())?;
         let mut reader = Reader::new(
-            b.title.clone(),
+            title,
             Some(self.selected),
             b.path.clone(),
-            books::open(&b.path)?,
+            content,
             b.pos,
             self.width,
             self.art.local_kitty,

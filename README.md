@@ -8,7 +8,7 @@ Read ebooks, documents and comics in the terminal. Built with Rust and Ratatui, 
 
 - Watch a folder for new books. Browse subfolders by cover or search the whole library.
 - Read in single-page, two-page or fullscreen mode. Save bookmarks and resume where you left off.
-- Search text, jump to chapters and view embedded EPUB illustrations.
+- Search text, jump to chapters and view embedded EPUB and FictionBook illustrations.
 - Browse Project Gutenberg, Z-Library and OPDS catalogs, then download books to your library.
 - Preview seven built-in themes or edit a custom palette while you read.
 
@@ -25,6 +25,7 @@ Run `inkterm` to open the Library, or pass a file or folder:
 ```sh
 inkterm abc.txt         # Read temporarily
 inkterm "My Book.epub"  # Works with any supported document
+inkterm novel.fb2.zip   # Read a compressed FictionBook directly
 inkterm ~/Books         # Set the Library folder and scan its subfolders
 ```
 
@@ -73,7 +74,7 @@ Right-click a supported document and choose **Open With → Inkterm**. The insta
 
 | Feature | Runtime requirement |
 | --- | --- |
-| EPUB, DOCX, Markdown, HTML, plain text, CBZ | Built in |
+| EPUB, [FB2 and FB2.ZIP](docs/usage.md#fictionbook), DOCX, Markdown, HTML, plain text, CBZ | Built in |
 | PDF | Poppler (`pdfinfo`, `pdftoppm`; `pdftohtml` for outlines) |
 | CBR | `unrar` |
 | Gutenberg, OPDS and direct URLs | `curl` |

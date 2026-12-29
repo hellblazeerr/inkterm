@@ -61,6 +61,10 @@ pub(super) fn feed(url: &str, data: &str) -> Result<Menu> {
             }
             let kind = match mime.split(';').next().unwrap_or("") {
                 "application/epub+zip" => "epub",
+                "application/x-fictionbook+xml"
+                | "application/x-fictionbook"
+                | "application/fb2+xml" => "fb2",
+                "application/x-zip-compressed-fb2" | "application/fb2+zip" => "fb2.zip",
                 "application/pdf" => "pdf",
                 "text/plain" => "txt",
                 "application/vnd.comicbook+zip" => "cbz",

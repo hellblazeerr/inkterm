@@ -18,6 +18,12 @@ rm -f "$data/applications/inkterm.desktop" "$data/icons/hicolor/scalable/apps/in
 update-desktop-database "$data/applications"
 ```
 
+### FictionBook
+
+Use `inkterm novel.fb2` or `inkterm novel.fb2.zip` to read a FictionBook directly. A `.fb2.zip` archive must contain exactly one `.fb2` document. Inkterm reads it in memory without extracting files to disk. The uncompressed XML size limit is 128 MiB.
+
+The Library uses the book title, authors and embedded cover when available. Press `c` to browse chapter titles and `/` to search. Embedded raster illustrations appear in the text. To keep bookmarks and progress, open the book from the Library. UTF-8 and declared legacy encodings such as Windows-1251 are supported.
+
 ## Controls
 
 ### General
@@ -131,7 +137,7 @@ Open **Online** with `Tab`. Select **OPDS Catalog** or press `o` to enter a feed
 
 Highlight a book to preview its cover beside the results. Inkterm uses `curl` to fetch artwork from Z-Library, Gutenberg and OPDS catalogs. It caches up to 24 previews in memory and shows the title when artwork is unavailable.
 
-OPDS support covers public navigation feeds and EPUB, PDF, plain text and CBZ acquisition links. Direct URLs must end in a supported extension. Catalog feeds are limited to 16 MiB and book downloads to 256 MiB. The animated footer shows the current operation and, when space allows, elapsed time. Press `Esc` to cancel a transfer and discard its partial file.
+OPDS support covers public navigation feeds and EPUB, FB2, FB2.ZIP, PDF, plain text and CBZ acquisition links. Direct URLs must end in a supported extension. Catalog feeds are limited to 16 MiB and book downloads to 256 MiB. The animated footer shows the current operation and, when space allows, elapsed time. Press `Esc` to cancel a transfer and discard its partial file.
 
 ### Z-Library
 

@@ -104,7 +104,10 @@ fn repair_covers<'a>(
 ) -> usize {
     let mut repaired = 0;
     for path in known {
-        if !matches!(ext(path).as_str(), "cbr" | "cbz" | "pdf" | "epub") {
+        if !matches!(
+            ext(path).as_str(),
+            "cbr" | "cbz" | "pdf" | "epub" | "fb2" | "fb2.zip"
+        ) {
             continue;
         }
         let cover = dir.join(format!("{}.png", hash(path)));

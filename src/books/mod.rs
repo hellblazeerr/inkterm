@@ -1,10 +1,10 @@
 //! Document format dispatch, shared archive helpers and library metadata.
 
 mod epub;
+mod fb2;
 mod pages;
 
 use anyhow::{Context, Result, ensure};
-pub use epub::Figures;
 use pages::pages;
 pub use pages::{page, pdf_outline};
 use roxmltree::Document;
@@ -26,10 +26,19 @@ pub struct Book {
 }
 
 pub fn ext(p: &Path) -> String {
-    p.extension()
+    let extension = p
+        .extension()
         .unwrap_or_default()
         .to_string_lossy()
-        .to_lowercase()
+        .to_lowercase();
+    if extension == "zip"
+        && p.file_stem()
+            .and_then(|s| Path::new(s).extension())
+            .is_some_and(|s| s.eq_ignore_ascii_case("fb2"))
+    {
+        return "fb2.zip".into();
+    }
+    extension
 }
 
 pub fn supported(s: &str) -> bool {
@@ -37,6 +46,8 @@ pub fn supported(s: &str) -> bool {
         s,
         "pdf"
             | "epub"
+            | "fb2"
+            | "fb2.zip"
             | "docx"
             | "cbz"
             | "cbr"
@@ -51,6 +62,43 @@ pub fn supported(s: &str) -> bool {
             | "json"
             | "log"
     )
+}
+
+pub type Figures = std::collections::BTreeMap<usize, Figure>;
+
+#[derive(Clone)]
+enum FigureSource {
+    Archive(String),
+    Embedded(std::sync::Arc<[u8]>),
+}
+
+#[derive(Clone)]
+pub struct Figure {
+    src: FigureSource,
+    pub alt: String,
+    pub aspect: f64,
+}
+
+impl Figure {
+    fn new(src: FigureSource, alt: &str, header: &[u8]) -> Option<Self> {
+        let dimensions = image::ImageReader::new(std::io::Cursor::new(header))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions();
+        let aspect = dimensions.map_or(1., |(w, h)| w.max(1) as f64 / h.max(1) as f64);
+        Some(Self {
+            src,
+            alt: alt.into(),
+            aspect,
+        })
+    }
+
+    pub fn load(&self, book: &Path) -> Result<image::DynamicImage> {
+        Ok(match &self.src {
+            FigureSource::Archive(name) => image::load_from_memory(&bytes(&mut zip(book)?, name)?)?,
+            FigureSource::Embedded(data) => image::load_from_memory(data)?,
+        })
+    }
 }
 
 pub enum Content {
@@ -133,15 +181,16 @@ fn docx(p: &Path) -> Result<Content> {
     Ok(Content::Indexed(text, toc, Figures::new()))
 }
 
-pub fn open(p: &Path) -> Result<Content> {
-    let text = match ext(p).as_str() {
-        "pdf" | "cbz" | "cbr" => return Ok(Content::Pages(pages(p)?)),
-        "docx" => return docx(p),
-        "epub" => return epub::content(&mut zip(p)?),
-        "htm" | "html" => html(&fs::read(p)?)?,
-        _ => fs::read_to_string(p)?,
+pub fn open(p: &Path, title: String) -> Result<(String, Content)> {
+    let content = match ext(p).as_str() {
+        "pdf" | "cbz" | "cbr" => Content::Pages(pages(p)?),
+        "docx" => docx(p)?,
+        "epub" => epub::content(&mut zip(p)?)?,
+        "fb2" | "fb2.zip" => return fb2::open(p, title),
+        "htm" | "html" => Content::Text(html(&fs::read(p)?)?),
+        _ => Content::Text(fs::read_to_string(p)?),
     };
-    Ok(Content::Text(text))
+    Ok((title, content))
 }
 
 pub fn import(path: PathBuf, cover: &Path) -> Result<Book> {
@@ -152,6 +201,11 @@ pub fn import(path: PathBuf, cover: &Path) -> Result<Book> {
         .to_string_lossy()
         .into_owned();
     let art = match ext(&path).as_str() {
+        "fb2" | "fb2.zip" => {
+            let (name, cover) = fb2::metadata(&path, title)?;
+            title = name;
+            cover
+        }
         "epub" => {
             let mut z = zip(&path)?;
             let meta = epub::package(&mut z)?;

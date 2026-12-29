@@ -11,7 +11,7 @@ Inkterm is a single Rust binary. [`main.rs`](../src/main.rs) configures the proc
 | Folder monitoring and settings | [`app/folders.rs`](../src/app/folders.rs) |
 | Folder navigation, global search and file moves | [`app/browser.rs`](../src/app/browser.rs) |
 | Themes and widgets | [`app/theme.rs`](../src/app/theme.rs), [`app/ui/`](../src/app/ui/) |
-| File formats and metadata | [`books/mod.rs`](../src/books/mod.rs), [`books/epub.rs`](../src/books/epub.rs), [`books/pages.rs`](../src/books/pages.rs) |
+| File formats and metadata | [`books/mod.rs`](../src/books/mod.rs), [`books/epub.rs`](../src/books/epub.rs), [`books/fb2.rs`](../src/books/fb2.rs), [`books/pages.rs`](../src/books/pages.rs) |
 | Navigation, bookmarks and search | [`reader/mod.rs`](../src/reader/mod.rs), [`reader/text.rs`](../src/reader/text.rs) |
 | Comic spreads and prefetching | [`reader/pages.rs`](../src/reader/pages.rs) |
 | Terminal images and transfer files | [`graphics/mod.rs`](../src/graphics/mod.rs), [`graphics/page.rs`](../src/graphics/page.rs) |

@@ -17,7 +17,7 @@ impl Reader {
             self.reflow(width, self.anchor);
             self.starts.clear();
             let mut used = 0;
-            let breaks = books::ext(&self.path) == "epub";
+            let breaks = matches!(books::ext(&self.path).as_str(), "epub" | "fb2" | "fb2.zip");
             for (i, (at, _)) in self.lines.iter().enumerate() {
                 let rows = self.line_height(*at);
                 if i == 0

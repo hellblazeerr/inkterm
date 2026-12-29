@@ -7,5 +7,5 @@ Exec=inkterm %f
 Icon=inkterm
 Terminal=true
 Categories=Office;Viewer;
-Keywords=Reader;Books;Comics;EPUB;PDF;Terminal;
-MimeType=application/epub+zip;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cbz;application/x-cbr;text/plain;text/markdown;text/html;
+Keywords=Reader;Books;Comics;EPUB;FB2;PDF;Terminal;
+MimeType=application/epub+zip;application/x-fictionbook+xml;application/x-zip-compressed-fb2;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cbz;application/x-cbr;text/plain;text/markdown;text/html;

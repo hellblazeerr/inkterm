@@ -1,16 +1,9 @@
 //! EPUB package metadata, navigation and illustrated chapter extraction.
 
-use super::{Content, Zip, bytes, headings, xml, zip};
+use super::{Content, Figure, FigureSource, Figures, Zip, bytes, headings, xml};
 use anyhow::{Context, Result, ensure};
-use image::DynamicImage;
 use roxmltree::Document;
-use std::{io::Read, path::Path};
-pub type Figures = std::collections::BTreeMap<usize, Figure>;
-pub struct Figure {
-    pub src: String,
-    pub alt: String,
-    pub aspect: f64,
-}
+use std::io::Read;
 
 impl Figure {
     fn resolve(z: &mut Zip, base: &url::Url, source: &str, alt: &str) -> Option<Self> {
@@ -29,21 +22,7 @@ impl Figure {
             .take(65536)
             .read_to_end(&mut header)
             .ok()?;
-        let dimensions = image::ImageReader::new(std::io::Cursor::new(header))
-            .with_guessed_format()
-            .ok()?
-            .into_dimensions();
-        let aspect = dimensions.map_or(1., |(w, h)| w.max(1) as f64 / h.max(1) as f64);
-        Some(Self {
-            src,
-            alt: alt.into(),
-            aspect,
-        })
-    }
-
-    pub fn load(&self, book: &Path) -> Result<DynamicImage> {
-        let data = bytes(&mut zip(book)?, &self.src)?;
-        Ok(image::load_from_memory(&data)?)
+        Self::new(FigureSource::Archive(src), alt, &header)
     }
 }
 
