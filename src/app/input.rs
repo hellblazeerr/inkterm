@@ -52,14 +52,14 @@ impl App {
                 menu.filter = value.into();
                 menu.selected = 0;
             }
-            Prompt::Import => {
-                ensure!(!value.is_empty(), "Enter a file or directory");
+            Prompt::LibraryFolder => {
+                ensure!(!value.is_empty(), "Enter a Library folder");
                 let path = if let Some(rest) = value.strip_prefix("~/") {
                     dirs::home_dir().context("No home directory")?.join(rest)
                 } else {
                     PathBuf::from(value)
                 };
-                self.import([path])?;
+                self.watch(&path)?;
             }
             Prompt::Find => self.reader.as_mut().unwrap().find(s)?,
             Prompt::Search => {
@@ -178,6 +178,7 @@ impl App {
             }
             match k {
                 Esc if r.fullscreen => r.fullscreen = false,
+                Esc if self.standalone => return Ok(true),
                 Esc => self.close()?,
                 Char('/') if r.image.is_none() => self.prompt = Some((Prompt::Find, String::new())),
                 _ => r.key(k)?,
@@ -189,7 +190,7 @@ impl App {
             return Ok(false);
         }
         let prompt = match k {
-            Char('a') if library => Some(Prompt::Import),
+            Char('a') if library => Some(Prompt::LibraryFolder),
             Char('/') if self.online && self.menus.len() == 1 => Some(Prompt::Catalog),
             Char('/') => Some(Prompt::Filter),
             Char('s') if self.online => Some(Prompt::Search),
@@ -217,8 +218,8 @@ impl App {
                     self.online = false;
                 }
             }
-            Enter => self.open(false)?,
-            Char('d') if self.online => self.open(true)?,
+            Enter => self.open_online(false)?,
+            Char('d') if self.online => self.open_online(true)?,
             _ => {
                 let height = self.height;
                 let m = self.menu();

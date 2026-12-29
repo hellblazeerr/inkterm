@@ -1,12 +1,13 @@
-//! Local imports, library persistence and filtering.
+//! Library persistence and downloaded books.
 
 use super::{App, hash};
-use crate::books::{self, ext};
+use crate::books;
 use anyhow::Result;
 use std::{
     fs,
     io::{BufWriter, Write},
-    path::{Path, PathBuf},
+    path::Path,
+    sync::Arc,
 };
 
 pub(super) fn save_json(dir: &Path, name: &str, value: &impl serde::Serialize) -> Result<()> {
@@ -24,49 +25,58 @@ impl App {
         save_json(&self.dir, "library.json", &self.books)
     }
 
-    pub(super) fn add(&mut self, path: &Path, title: Option<String>) -> Result<()> {
+    pub(super) fn reindex(&mut self) {
+        self.book_ids = Arc::new(
+            self.books
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| {
+                    self.settings.contains(&b.path) && books::supported(&books::ext(&b.path))
+                })
+                .map(|(i, b)| (b.path.clone(), i))
+                .collect(),
+        );
+    }
+
+    pub(super) fn open_download(
+        &mut self,
+        path: &Path,
+        title: String,
+        read: bool,
+        new_file: bool,
+    ) -> Result<()> {
         let path = path.canonicalize()?;
-        if let Some(&i) = self.book_ids.get(&path) {
-            self.selected = i;
+        if !self.settings.contains(&path) {
+            if read {
+                return self.read_temporary(&path, title);
+            }
+            self.message = format!("Saved outside Library · {}", path.display());
             return Ok(());
         }
-        let cover = self.dir.join(format!("{}.png", hash(&path)));
-        let mut book = books::import(path, &cover)?;
-        if let Some(title) = title {
-            book.title = title
-        }
-        self.selected = self.books.len();
-        self.book_ids.insert(book.path.clone(), self.selected);
-        self.books.push(book);
-        Ok(())
-    }
-
-    pub(super) fn import(&mut self, paths: impl IntoIterator<Item = PathBuf>) -> Result<()> {
-        let initial = self.books.len();
-        let result = paths.into_iter().try_for_each(|p| self.import_path(&p));
-        self.rebuild_browser();
-        if self.books.len() != initial {
+        if let Some(&i) = self.book_ids.get(&path) {
+            self.selected = i;
+        } else {
+            let cover = self.dir.join(format!("{}.png", hash(&path)));
+            let mut book = match books::import(path.clone(), &cover) {
+                Ok(book) => book,
+                Err(e) => {
+                    if new_file {
+                        let _ = fs::remove_file(path);
+                    }
+                    return Err(e);
+                }
+            };
+            book.title = title;
+            self.selected = self.books.len();
+            Arc::make_mut(&mut self.book_ids).insert(path, self.selected);
+            self.books.push(book);
+            self.rebuild_browser();
             self.save()?;
         }
-        result
-    }
-
-    fn import_path(&mut self, path: &Path) -> Result<()> {
-        if path.is_dir() {
-            self.watch(path)?;
-            let mut failed = 0;
-            for entry in fs::read_dir(path)? {
-                let p = entry?.path();
-                if p.is_file() && books::supported(&ext(&p)) && self.add(&p, None).is_err() {
-                    failed += 1;
-                }
-            }
-            if failed > 0 {
-                self.message = format!("Skipped {failed} unreadable files");
-            }
-            Ok(())
-        } else {
-            self.add(path, None)
+        if read {
+            return self.read_selected();
         }
+        self.message = format!("Saved to Library · {}", self.books[self.selected].title);
+        Ok(())
     }
 }

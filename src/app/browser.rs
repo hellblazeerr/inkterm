@@ -77,8 +77,7 @@ impl App {
         let q = query.trim().to_lowercase();
         let matches = |text: &str| text.to_lowercase().contains(&q);
         let mut rows = vec![];
-        let mut dirs = self.settings.folders.clone();
-        dirs.extend(self.monitor.indexed.iter().cloned());
+        let mut dirs = self.monitor.indexed.clone();
         for path in self.book_ids.keys() {
             if let Some(parent) = path.parent()
                 && parent != self.dir
@@ -122,16 +121,15 @@ impl App {
             Entry::Root => {
                 let mut folders = std::collections::BTreeSet::new();
                 let mut loose = vec![];
-                for book in &self.books {
-                    // Watched roots are transparent; preserve every level below them.
-                    let folder = self.settings.folders.iter().find_map(|root| {
-                        let parent = book.path.parent()?.strip_prefix(root).ok()?;
+                for path in self.book_ids.keys() {
+                    let folder = self.settings.folder.as_ref().and_then(|root| {
+                        let parent = path.parent()?.strip_prefix(root).ok()?;
                         Some(root.join(parent.iter().next()?))
                     });
                     if let Some(folder) = folder {
                         folders.insert(folder);
                     } else {
-                        loose.push(&book.path);
+                        loose.push(path);
                     }
                 }
                 let mut folders: Vec<_> = folders.into_iter().collect();
@@ -140,27 +138,16 @@ impl App {
                 self.append_series(&mut rows, loose.into_iter());
             }
             Entry::Folders => {
-                rows.extend(self.settings.folders.iter().cloned().map(Entry::Disk));
-                let other: std::collections::BTreeSet<_> = self
-                    .book_ids
-                    .keys()
-                    .filter_map(|path| path.parent())
-                    .filter(|dir| {
-                        *dir != self.dir
-                            && !self
-                                .settings
-                                .folders
-                                .iter()
-                                .any(|root| dir.starts_with(root))
-                    })
-                    .collect();
-                rows.extend(other.into_iter().map(|p| Entry::Disk(p.to_owned())));
+                rows.extend(self.settings.folder.iter().cloned().map(Entry::Disk));
             }
             Entry::Disk(dir) => {
                 let mut folders = vec![];
                 if let Ok(entries) = fs::read_dir(dir) {
                     for entry in entries.flatten() {
-                        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                        if entry.file_type().is_ok_and(|t| t.is_dir())
+                            && !entry.file_name().to_string_lossy().starts_with('.')
+                            && entry.path() != self.dir
+                        {
                             folders.push(entry.path());
                         }
                     }
@@ -188,8 +175,6 @@ impl App {
     fn enter_folder(&mut self, entry: Entry) -> Result<()> {
         if let Entry::Disk(dir) = &entry {
             fs::read_dir(dir).context("Cannot open folder")?;
-            self.monitor.visited.insert(dir.clone());
-            self.refresh(false);
         }
         self.browser.stack.push((entry, self.browser.selected));
         self.browser.rows.clear();
@@ -287,10 +272,23 @@ impl App {
     fn move_file(&mut self, source: PathBuf, dir: PathBuf) -> Result<()> {
         let id = *self.book_ids.get(&source).context("Book unavailable")?;
         ensure!(dir.is_absolute(), "Enter an absolute directory path");
+        let root = self
+            .settings
+            .folder
+            .as_ref()
+            .context("Choose a Library folder")?;
+        ensure!(
+            dir.starts_with(root) && !dir.components().any(|c| c == Component::ParentDir),
+            "Choose a destination in the Library folder"
+        );
         fs::create_dir_all(&dir)?;
         let target = dir
             .canonicalize()?
             .join(source.file_name().context("Missing filename")?);
+        ensure!(
+            self.settings.contains(&target),
+            "Destination outside the Library folder"
+        );
         ensure!(
             source.symlink_metadata()?.is_file(),
             "Source is not a regular file"
@@ -309,8 +307,9 @@ impl App {
             }
             return Err(err);
         }
-        self.book_ids.remove(&source);
-        self.book_ids.insert(target.clone(), id);
+        let ids = std::sync::Arc::make_mut(&mut self.book_ids);
+        ids.remove(&source);
+        ids.insert(target.clone(), id);
         let cover = |p: &Path| self.dir.join(format!("{}.png", hash(p)));
         let _ = fs::rename(cover(&source), cover(&target));
         self.message = format!("Moved to {}", target.display());
@@ -341,7 +340,7 @@ mod tests {
         fs::write(&loose, "loose").unwrap();
         fs::write(&volume, "nested").unwrap();
         let mut app = App::load_from(temp.path().join("data"), temp.path().join("config")).unwrap();
-        app.import([root]).unwrap();
+        app.watch(&root).unwrap();
         app.refresh(false);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !app.poll_folders().unwrap() {
@@ -360,36 +359,42 @@ mod tests {
     }
 
     #[test]
-    fn home_shows_loose_books_and_search_returns_to_the_open_folder() {
+    fn changing_folder_preserves_history_and_limits_search() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
         let mut app = App::load_from(dir.join("data"), dir.join("config")).unwrap();
         let root = dir.join("Books");
         fs::create_dir(&root).unwrap();
-        let volume = dir.join("Volume.txt");
-        let loose = dir.join("Loose.txt");
+        let old = dir.join("Old");
+        fs::create_dir(&old).unwrap();
+        let volume = old.join("Volume.txt");
+        let loose = old.join("Loose.txt");
         let book = root.join("Other.txt");
         for path in [&volume, &loose, &book] {
             fs::write(path, "content").unwrap();
         }
-        app.import([volume, loose, root]).unwrap();
-        assert_eq!(app.browser.rows.len(), 3);
-        assert!(
-            app.browser
-                .rows
-                .iter()
-                .all(|entry| matches!(entry, Entry::Book(_)))
-        );
+        app.watch(&old).unwrap();
+        app.open_download(&volume, "Volume".into(), false, false)
+            .unwrap();
+        app.books[0].bookmarks.push(3);
+        app.save().unwrap();
+        app.refresh(false);
+        app.watch(&root).unwrap();
+        app.open_download(&book, "Other".into(), false, false)
+            .unwrap();
+        assert_eq!(app.browser.rows.len(), 1);
         app.folder_key(Char('f')).unwrap();
         app.folder_key(Enter).unwrap();
         assert!(matches!(app.browser.rows.as_slice(),[Entry::Book(p)] if p.ends_with("Other.txt")));
         app.search_results("VOLUME").unwrap();
-        assert!(
-            matches!(app.browser.rows.as_slice(),[Entry::Book(p)] if p.ends_with("Volume.txt"))
-        );
+        assert!(app.browser.rows.is_empty());
         app.folder_key(Esc).unwrap();
         assert!(matches!(app.browser.location(),Entry::Disk(p) if p.ends_with("Books")));
-        assert_eq!(app.search_library("txt").len(), 3);
+        assert_eq!(app.search_library("txt").len(), 1);
+        let mut app = App::load_from(dir.join("data"), dir.join("config")).unwrap();
+        assert_eq!(app.settings.folder.as_ref(), Some(&root));
+        app.watch(&old).unwrap();
+        assert_eq!(app.books[app.book_ids[&volume]].bookmarks, [3]);
     }
 
     #[test]
@@ -410,7 +415,8 @@ mod tests {
         ] {
             let path = root.join(file);
             fs::write(&path, "content").unwrap();
-            app.add(&path, Some(title.into())).unwrap();
+            app.open_download(&path, title.into(), false, false)
+                .unwrap();
         }
         app.rebuild_browser();
         let labels: Vec<_> = app

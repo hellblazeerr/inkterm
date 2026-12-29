@@ -8,7 +8,7 @@ use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -16,12 +16,34 @@ use std::{
 #[serde(default)]
 pub struct Settings {
     pub theme: Theme,
-    pub folders: BTreeSet<PathBuf>,
+    #[serde(alias = "folders", deserialize_with = "read_folder")]
+    pub folder: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub download_dir: Option<PathBuf>,
 }
 
+fn read_folder<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PathBuf>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Folder {
+        Single(PathBuf),
+        Legacy(Vec<PathBuf>),
+    }
+    Ok(
+        Option::<Folder>::deserialize(d)?.and_then(|value| match value {
+            Folder::Single(path) => Some(path),
+            Folder::Legacy(paths) => paths.into_iter().next(),
+        }),
+    )
+}
+
 impl Settings {
+    pub fn contains(&self, path: &Path) -> bool {
+        self.folder
+            .as_ref()
+            .is_some_and(|root| path.starts_with(root) && path != root)
+    }
+
     pub fn downloads(&self, data: &Path) -> Result<PathBuf> {
         if let Some(path) = &self.download_dir {
             if let Ok(rest) = path.strip_prefix("~") {
@@ -35,10 +57,7 @@ impl Settings {
             );
             return Ok(path.clone());
         }
-        if self.folders.len() == 1 {
-            return Ok(self.folders.first().unwrap().clone());
-        }
-        Ok(data.to_owned())
+        Ok(self.folder.clone().unwrap_or_else(|| data.to_owned()))
     }
 
     pub fn load(dir: &Path) -> Result<Self> {
@@ -51,6 +70,7 @@ impl Settings {
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
+        fs::create_dir_all(dir)?;
         super::library::save_json(dir, "settings.json", self)
     }
 }
@@ -61,7 +81,6 @@ pub struct Monitor {
     pub indexed: BTreeSet<PathBuf>,
     rescan: bool,
     checked_covers: bool,
-    pub visited: BTreeSet<PathBuf>,
     stamps: HashMap<PathBuf, Option<SystemTime>>,
     next: Option<Instant>,
     pending: Option<mpsc::Receiver<Scan>>,
@@ -78,7 +97,11 @@ struct Scan {
     manual: bool,
 }
 
-fn repair_covers(known: &HashSet<PathBuf>, dir: &Path, validate: bool) -> usize {
+fn repair_covers<'a>(
+    known: impl Iterator<Item = &'a PathBuf>,
+    dir: &Path,
+    validate: bool,
+) -> usize {
     let mut repaired = 0;
     for path in known {
         if !matches!(ext(path).as_str(), "cbr" | "cbz" | "pdf" | "epub") {
@@ -110,18 +133,18 @@ pub(super) fn missing(path: &Path) -> bool {
 // Check directory timestamps in the worker. Only enumerate changed directories,
 // adding newly discovered subtrees to the same pass.
 fn scan(
-    roots: BTreeSet<PathBuf>,
-    mut known: HashSet<PathBuf>,
+    root: PathBuf,
+    known: &HashMap<PathBuf, usize>,
     dir: PathBuf,
     manual: bool,
     mut stamps: HashMap<PathBuf, Option<SystemTime>>,
-    visited: BTreeSet<PathBuf>,
 ) -> Scan {
     let mut scan = Scan {
         manual,
         ..Default::default()
     };
-    let mut todo: Vec<_> = roots.iter().cloned().chain(visited).collect();
+    let initial = stamps.is_empty();
+    let mut todo = vec![root];
     todo.extend(stamps.keys().cloned());
     let mut seen = HashSet::new();
     let mut checked = HashSet::new();
@@ -156,27 +179,22 @@ fn scan(
             continue;
         };
         let mut retry = false;
-        let recursive = roots.iter().any(|watched| root.starts_with(watched));
         for entry in entries {
             let Ok(entry) = entry else {
                 scan.failed += 1;
                 continue;
             };
             let path = entry.path();
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                if recursive && !entry.file_name().to_string_lossy().starts_with('.') && path != dir
-                {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if !entry.file_name().to_string_lossy().starts_with('.') && path != dir {
                     todo.push(path);
                 }
                 continue;
             }
-            if known.contains(&path) || !books::supported(&ext(&path)) || !path.is_file() {
-                continue;
-            }
-            let Ok(path) = path.canonicalize() else {
-                continue;
-            };
-            if !known.insert(path.clone()) {
+            if !kind.is_file() || known.contains_key(&path) || !books::supported(&ext(&path)) {
                 continue;
             }
             let cover = dir.join(format!("{}.png", hash(&path)));
@@ -200,9 +218,11 @@ fn scan(
     }
     scan.changed = manual || !checked.is_empty();
     if scan.changed {
-        for path in known {
-            if (manual || path.parent().is_some_and(|p| checked.contains(p))) && missing(&path) {
-                scan.removed.insert(path);
+        for path in known.keys() {
+            if (initial || manual || path.parent().is_some_and(|p| checked.contains(p)))
+                && missing(path)
+            {
+                scan.removed.insert(path.clone());
             }
         }
     }
@@ -213,23 +233,29 @@ fn scan(
 impl App {
     pub fn watch(&mut self, root: &Path) -> Result<()> {
         let path = root.canonicalize()?;
-        if self.settings.folders.insert(path.clone()) {
+        fs::read_dir(&path)?;
+        if self.settings.folder.as_ref() != Some(&path) {
+            let previous = self.settings.folder.replace(path);
+            if let Err(error) = self.settings.save(&self.dir) {
+                self.settings.folder = previous;
+                return Err(error);
+            }
             self.downloads = self.settings.downloads(&self.dir)?;
-            self.settings.save(&self.dir)?;
         }
-        self.monitor.next = None;
-        self.monitor.rescan |= self.monitor.pending.is_some();
+        // Dropping the receiver prevents a previous folder's scan being applied.
+        self.monitor = Monitor::default();
+        self.browser = Default::default();
+        self.covers.clear();
+        self.selected = 0;
+        self.reindex();
+        self.rebuild_browser();
         Ok(())
     }
 
     pub fn refresh(&mut self, manual: bool) {
-        if !manual
-            && self.monitor.checked_covers
-            && self.settings.folders.is_empty()
-            && self.monitor.visited.is_empty()
-        {
+        let Some(root) = self.settings.folder.clone() else {
             return;
-        }
+        };
         if self.monitor.pending.is_some() {
             if manual {
                 self.monitor.rescan = true;
@@ -237,10 +263,8 @@ impl App {
             }
             return;
         }
-        let roots = self.settings.folders.clone();
-        let visited = self.monitor.visited.clone();
         let stamps = std::mem::take(&mut self.monitor.stamps);
-        let known = self.book_ids.keys().cloned().collect();
+        let known = Arc::clone(&self.book_ids);
         let check_covers = manual || !self.monitor.checked_covers;
         self.monitor.checked_covers = true;
         let dir = self.dir.clone();
@@ -251,17 +275,20 @@ impl App {
         }
         std::thread::spawn(move || {
             let repaired = if check_covers {
-                repair_covers(&known, &dir, manual)
+                repair_covers(known.keys(), &dir, manual)
             } else {
                 0
             };
-            let mut result = scan(roots, known, dir, manual, stamps, visited);
+            let mut result = scan(root, &known, dir, manual, stamps);
             result.repaired = repaired;
             let _ = tx.send(result);
         });
     }
 
     pub fn poll_folders(&mut self) -> Result<bool> {
+        if self.standalone || self.settings.folder.is_none() {
+            return Ok(false);
+        }
         let Some(rx) = &self.monitor.pending else {
             if self.monitor.next.is_none_or(|t| Instant::now() >= t) {
                 self.refresh(false);
@@ -275,8 +302,7 @@ impl App {
         self.monitor.pending = None;
         let scan = result?;
         self.monitor.stamps = scan.stamps;
-        self.monitor.next = (!self.settings.folders.is_empty() || !self.monitor.visited.is_empty())
-            .then(|| Instant::now() + INTERVAL);
+        self.monitor.next = Some(Instant::now() + INTERVAL);
         if scan.repaired > 0 || scan.manual {
             self.covers.clear();
         }
@@ -295,12 +321,7 @@ impl App {
             // A download or editor may have replaced the file since the scan.
             self.books
                 .retain(|b| !scan.removed.contains(&b.path) || !missing(&b.path));
-            self.book_ids = self
-                .books
-                .iter()
-                .enumerate()
-                .map(|(i, b)| (b.path.clone(), i))
-                .collect();
+            self.reindex();
             self.covers.clear();
             self.selected = selected
                 .and_then(|p| self.book_ids.get(&p).copied())
@@ -315,7 +336,7 @@ impl App {
             if self.book_ids.contains_key(&book.path) || missing(&book.path) {
                 continue;
             }
-            self.book_ids.insert(book.path.clone(), self.books.len());
+            Arc::make_mut(&mut self.book_ids).insert(book.path.clone(), self.books.len());
             self.books.push(book);
         }
         let count = self.books.len() - before;
@@ -378,28 +399,27 @@ mod tests {
         archive.finish().unwrap();
         let cover = temp.path().join(format!("{}.png", hash(&path)));
         let known = HashSet::from([path]);
-        assert_eq!(repair_covers(&known, temp.path(), false), 1);
+        assert_eq!(repair_covers(known.iter(), temp.path(), false), 1);
         assert_eq!(image::image_dimensions(&cover).unwrap(), (240, 360));
-        assert_eq!(repair_covers(&known, temp.path(), true), 0);
+        assert_eq!(repair_covers(known.iter(), temp.path(), true), 0);
         fs::write(&cover, b"truncated").unwrap();
-        assert_eq!(repair_covers(&known, temp.path(), true), 1);
+        assert_eq!(repair_covers(known.iter(), temp.path(), true), 1);
         assert!(image::open(cover).is_ok());
     }
 
     #[test]
-    fn refresh_validates_individual_imports_without_watched_folders() {
+    fn refresh_validates_saved_files() {
         let dir = tempfile::tempdir().unwrap();
         let valid = dir.path().join("valid.txt");
         let deleted = dir.path().join("deleted.txt");
         fs::write(&valid, "kept").unwrap();
-        let known = HashSet::from([valid, deleted.clone(), dir.path().to_owned()]);
+        let known = HashMap::from([(valid, 0), (deleted.clone(), 1), (dir.path().to_owned(), 2)]);
         let result = scan(
-            BTreeSet::new(),
-            known,
+            dir.path().into(),
+            &known,
             dir.path().into(),
             true,
             HashMap::new(),
-            BTreeSet::new(),
         );
         assert_eq!(
             result.removed,
@@ -413,14 +433,13 @@ mod tests {
         let root = dir.path().join("watched");
         fs::create_dir(&root).unwrap();
         let deleted = root.join("deleted.txt");
-        let known = HashSet::from([deleted.clone(), dir.path().join("other.txt")]);
+        let known = HashMap::from([(deleted.clone(), 0), (dir.path().join("other.txt"), 1)]);
         let result = scan(
-            BTreeSet::from([root]),
-            known,
+            root,
+            &known,
             dir.path().into(),
             false,
-            HashMap::new(),
-            BTreeSet::new(),
+            HashMap::from([(dir.path().join("watched"), None)]),
         );
         assert_eq!(result.removed, HashSet::from([deleted]));
     }

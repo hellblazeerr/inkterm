@@ -23,7 +23,8 @@ use std::{
     collections::HashMap,
     fs,
     hash::{DefaultHasher, Hash, Hasher},
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -37,7 +38,7 @@ fn hash(value: impl Hash) -> u64 {
 enum Prompt {
     MoveFile,
     NewFolder,
-    Import,
+    LibraryFolder,
     Filter,
     Catalog,
     ZSetup,
@@ -50,6 +51,7 @@ enum Prompt {
 }
 
 struct App {
+    standalone: bool,
     browser: browser::Browser,
     dir: PathBuf,
     downloads: PathBuf,
@@ -59,7 +61,8 @@ struct App {
     monitor: folders::Monitor,
     books: Vec<Book>,
     covers: HashMap<usize, Option<std::sync::Arc<DynamicImage>>>,
-    book_ids: HashMap<PathBuf, usize>,
+    // Only the active folder is indexed. Other books retain their saved history.
+    book_ids: Arc<HashMap<PathBuf, usize>>,
     selected: usize,
     online: bool,
     bridge: Option<String>,
@@ -87,63 +90,66 @@ fn app_dir(base: PathBuf) -> PathBuf {
 }
 
 impl App {
-    fn load() -> Result<Self> {
+    fn load(path: Option<PathBuf>) -> Result<Self> {
         let dir = app_dir(dirs::data_local_dir().context("No local data directory")?);
         let config = dirs::config_dir()
             .map(app_dir)
             .unwrap_or_else(|| dir.clone());
-        Self::load_from(dir, config)
+        Self::launch(dir, config, path)
     }
 
+    #[cfg(test)]
     fn load_from(dir: PathBuf, config: PathBuf) -> Result<Self> {
-        fs::create_dir_all(&dir)?;
+        Self::launch(dir, config, None)
+    }
+
+    fn launch(dir: PathBuf, config: PathBuf, argument: Option<PathBuf>) -> Result<Self> {
+        let standalone = argument.as_ref().is_some_and(|p| !p.is_dir());
+        if !standalone {
+            fs::create_dir_all(&dir)?;
+        }
         let path = dir.join("library.json");
-        let mut books: Vec<Book> = if path.exists() {
+        let books = if !standalone && path.exists() {
             serde_json::from_slice(&fs::read(path)?)?
         } else {
             vec![]
         };
-        let loaded = books.len();
-        books.retain(|book| ext(&book.path) != "devdocs" && !folders::missing(&book.path));
-        if books.len() != loaded {
-            library::save_json(&dir, "library.json", &books)?;
-        }
-        let book_ids = books
-            .iter()
-            .enumerate()
-            .map(|(i, b)| (b.path.clone(), i))
-            .collect();
-        let bridge = std::env::var("INKTERM_ZLIB_OPDS")
-            .or_else(|_| std::env::var("TUIREAD_ZLIB_OPDS"))
-            .ok()
-            .or_else(|| fs::read_to_string(dir.join("zlibrary.url")).ok());
-        let mut root = Menu::new(
-            "Explore",
-            vec![
-                Item::new(
-                    "Books",
-                    "Project Gutenberg",
-                    Action::Feed(online::GUT.into()),
-                ),
-                Item::new(
-                    "Z-Library",
-                    "Search or browse popular books",
-                    Action::ZLibrary,
-                ),
-                Item::new("OPDS Catalog", "Open a feed URL", Action::Opds),
-            ],
-        );
-        if bridge.is_some() {
-            root.items
-                .push(Item::new("OPDS Bridge", "Search Z-Library", Action::Bridge));
-        }
         let settings = folders::Settings::load(&dir)?;
-        let downloads = settings.downloads(&dir)?;
+        let (downloads, bridge, menus) = if standalone {
+            (PathBuf::new(), None, Vec::new())
+        } else {
+            let bridge = std::env::var("INKTERM_ZLIB_OPDS")
+                .or_else(|_| std::env::var("TUIREAD_ZLIB_OPDS"))
+                .ok()
+                .or_else(|| fs::read_to_string(dir.join("zlibrary.url")).ok());
+            let mut root = Menu::new(
+                "Explore",
+                vec![
+                    Item::new(
+                        "Books",
+                        "Project Gutenberg",
+                        Action::Feed(online::GUT.into()),
+                    ),
+                    Item::new(
+                        "Z-Library",
+                        "Search or browse popular books",
+                        Action::ZLibrary,
+                    ),
+                    Item::new("OPDS Catalog", "Open a feed URL", Action::Opds),
+                ],
+            );
+            if bridge.is_some() {
+                root.items
+                    .push(Item::new("OPDS Bridge", "Search Z-Library", Action::Bridge));
+            }
+            (settings.downloads(&dir)?, bridge, vec![root])
+        };
         let mut custom_theme = theme::CustomTheme::new(config.join("theme.json"));
         if settings.theme == theme::Theme::Custom {
             custom_theme.open();
         }
-        Ok(Self {
+        let mut app = Self {
+            standalone,
             browser: browser::Browser::default(),
             downloads,
             preview_theme: None,
@@ -153,11 +159,11 @@ impl App {
             dir,
             books,
             covers: HashMap::new(),
-            book_ids,
+            book_ids: Arc::default(),
             selected: 0,
             online: false,
             bridge,
-            menus: vec![root],
+            menus,
             reader: None,
             prompt: None,
             message: String::new(),
@@ -167,7 +173,45 @@ impl App {
             job: None,
             previews: online::Covers::default(),
             art: Art::new(),
-        })
+        };
+        match argument {
+            Some(path) if standalone => {
+                let title = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                if let Ok((columns, _)) = crossterm::terminal::size() {
+                    app.width = columns.saturating_sub(4) as usize;
+                }
+                app.read_temporary(&path, title)?;
+            }
+            Some(root) => app.watch(&root)?,
+            None => {
+                app.reindex();
+                app.rebuild_browser();
+            }
+        }
+        Ok(app)
+    }
+
+    fn read_temporary(&mut self, path: &Path, title: String) -> Result<()> {
+        anyhow::ensure!(path.is_file(), "File not found: {}", path.display());
+        anyhow::ensure!(
+            books::supported(&ext(path)),
+            "Unsupported file: {}",
+            path.display()
+        );
+        self.reader = Some(Reader::new(
+            title,
+            None,
+            path.to_owned(),
+            books::open(path)?,
+            0,
+            self.width,
+            self.art.local_kitty,
+        )?);
+        Ok(())
     }
 
     fn menu(&self) -> &Menu {
@@ -219,21 +263,7 @@ impl App {
                 if new_file {
                     data.persist_noclobber(&path)?;
                 }
-                let initial = self.books.len();
-                if let Err(e) = self.add(&path, Some(title)) {
-                    if new_file {
-                        let _ = fs::remove_file(path);
-                    }
-                    return Err(e);
-                }
-                if self.books.len() != initial {
-                    self.save()?;
-                    self.rebuild_browser();
-                }
-                if read {
-                    return self.read_selected();
-                }
-                self.message = format!("Saved to Library · {}", self.books[self.selected].title);
+                self.open_download(&path, title, read, new_file)?;
             }
         }
         Ok(())
@@ -257,61 +287,50 @@ impl App {
         Ok(())
     }
 
-    fn open(&mut self, save: bool) -> Result<()> {
-        if self.library() {
-            return self.read_selected();
-        } else {
-            let menu = self.menu();
-            let Some(&item) = menu.visible().get(menu.selected) else {
-                return Ok(());
-            };
-            let mut action = item.action.clone();
-            let title = item.name.clone();
-            let prompt = match action {
-                Action::Opds => Some(Prompt::Feed),
-                Action::ZLibrary => Some(Prompt::DirectSearch),
-                Action::Bridge => Some(Prompt::ZSearch),
-                _ => None,
-            };
-            if let Some(prompt) = prompt {
-                self.prompt = Some((prompt, String::new()));
-                return Ok(());
-            }
-            if let Action::ZDownload { id, kind, read } = &mut action {
-                // Reopening an edition must not consume another download.
-                let key = format!("zlib:{id}");
-                let mut path = self.download_path(&key, kind, &title);
-                let legacy = self.dir.join(format!("{:x}.{kind}", hash(&key)));
-                if !path.is_file() && legacy.is_file() {
-                    if save {
-                        self.start(
-                            Action::CopySaved {
-                                path: legacy,
-                                key,
-                                kind: kind.clone(),
-                            },
-                            title,
-                        );
-                        return Ok(());
-                    }
-                    path = legacy;
-                }
-                if path.is_file() {
-                    self.add(&path, Some(title))?;
-                    self.rebuild_browser();
-                    self.save()?;
-                    if !save {
-                        return self.read_selected();
-                    }
-                    self.message = "Already in Library".into();
+    fn open_online(&mut self, save: bool) -> Result<()> {
+        let menu = self.menu();
+        let Some(&item) = menu.visible().get(menu.selected) else {
+            return Ok(());
+        };
+        let mut action = item.action.clone();
+        let title = item.name.clone();
+        let prompt = match action {
+            Action::Opds => Some(Prompt::Feed),
+            Action::ZLibrary => Some(Prompt::DirectSearch),
+            Action::Bridge => Some(Prompt::ZSearch),
+            _ => None,
+        };
+        if let Some(prompt) = prompt {
+            self.prompt = Some((prompt, String::new()));
+            return Ok(());
+        }
+        if let Action::ZDownload { id, kind, read } = &mut action {
+            // Reopening an edition must not consume another download.
+            let key = format!("zlib:{id}");
+            let mut path = self.download_path(&key, kind, &title);
+            let legacy = self.dir.join(format!("{:x}.{kind}", hash(&key)));
+            if !path.is_file() && legacy.is_file() {
+                if save {
+                    self.start(
+                        Action::CopySaved {
+                            path: legacy,
+                            key,
+                            kind: kind.clone(),
+                        },
+                        title,
+                    );
                     return Ok(());
                 }
-                *read = !save;
-            } else if save && !matches!(action, Action::Download(..)) {
-                return Ok(());
+                path = legacy;
             }
-            self.start(action, title);
+            if path.is_file() {
+                return self.open_download(&path, title, !save, false);
+            }
+            *read = !save;
+        } else if save && !matches!(action, Action::Download(..)) {
+            return Ok(());
         }
+        self.start(action, title);
         Ok(())
     }
 
@@ -405,30 +424,11 @@ impl App {
     }
 }
 
-impl App {
-    fn launch(&mut self, paths: Vec<PathBuf>) -> Result<()> {
-        let direct = matches!(paths.as_slice(), [path] if path.is_file());
-        self.import(paths)?;
-        if direct {
-            if let Ok((columns, _)) = crossterm::terminal::size() {
-                self.width = columns.saturating_sub(4) as usize;
-            }
-            self.read_selected()?;
-            let path = &self.books[self.selected].path;
-            if let Some(index) = self.browser.rows.iter().position(|entry| {
-                matches!(entry, browser::Entry::Book(p) if p == path)
-                    || matches!(entry, browser::Entry::Disk(p) if path.starts_with(p))
-            }) {
-                self.browser.selected = index;
-            }
-        }
-        Ok(())
-    }
-}
-
 pub fn run() -> Result<()> {
-    let mut app = App::load()?;
-    app.launch(std::env::args_os().skip(1).map(PathBuf::from).collect())?;
+    let mut args = std::env::args_os().skip(1);
+    let path = args.next().map(PathBuf::from);
+    anyhow::ensure!(args.next().is_none(), "Usage: inkterm [FILE | DIRECTORY]");
+    let mut app = App::load(path)?;
     let mut term = ratatui::init();
     let result = execute!(std::io::stdout(), event::EnableBracketedPaste)
         .map_err(anyhow::Error::from)
@@ -445,27 +445,69 @@ mod launch_tests {
     use super::*;
 
     #[test]
-    fn one_file_opens_directly_and_multiple_paths_open_the_library() {
+    fn legacy_roots_select_one_and_temporary_reading_preserves_saved_progress() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let config = tmp.path().join("config");
+        let roots = [tmp.path().join("First"), tmp.path().join("Second")];
+        fs::create_dir(&data).unwrap();
+        for root in &roots {
+            fs::create_dir(root).unwrap();
+            fs::write(root.join("book.txt"), "one\ntwo\nthree\nfour").unwrap();
+        }
+        let file = roots[0].join("book.txt");
+        let library = data.join("library.json");
+        let saved = serde_json::json!([{"path":file,"title":"First","pos":4,"bookmarks":[4]},
+            {"path":roots[1].join("book.txt"),"title":"Second","pos":0}])
+        .to_string();
+        fs::write(&library, &saved).unwrap();
+        fs::write(
+            data.join("settings.json"),
+            serde_json::json!({"folders":roots}).to_string(),
+        )
+        .unwrap();
+        let mut temp = App::launch(data.clone(), config.clone(), Some(file.clone())).unwrap();
+        let reader = temp.reader.as_mut().unwrap();
+        reader.layout(40, 1, 1);
+        assert_eq!(reader.offset(), 0);
+        assert!(reader.bookmarks.is_empty());
+        temp.key(Char('b')).unwrap();
+        temp.close().unwrap();
+        assert_eq!(fs::read_to_string(&library).unwrap(), saved);
+        let mut app = App::load_from(data, config).unwrap();
+        assert_eq!(app.book_ids.len(), 1);
+        assert!(app.book_ids.contains_key(&file));
+        app.key(event::KeyCode::Enter).unwrap();
+        let reader = app.reader.unwrap();
+        assert_eq!(reader.bookmarks, [4]);
+        assert_eq!(reader.offset(), 4);
+    }
+
+    #[test]
+    fn temporary_file_skips_library_and_keeps_bookmarks_in_memory() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        let load = || App::load_from(root.join("data"), root.join("config")).unwrap();
-        let first = root.join("First.txt");
+        let data = root.join("data");
+        fs::create_dir(&data).unwrap();
+        let library = data.join("library.json");
+        fs::write(&library, "invalid json").unwrap();
+        fs::write(
+            data.join("settings.json"),
+            serde_json::json!({"folders":[root],"theme":"Nord"}).to_string(),
+        )
+        .unwrap();
         let second = root.join("Part #2 with spaces.md");
-        fs::write(&first, "First").unwrap();
         fs::write(&second, "Second").unwrap();
-        let mut app = load();
-        app.launch(vec![first, second.clone()]).unwrap();
-        assert!(app.reader.is_none());
-        app.books[1].bookmarks.push(0);
-        app.save().unwrap();
-
-        let mut app = load();
-        app.launch(vec![second]).unwrap();
-        let reader = app.reader.as_ref().unwrap();
-        assert_eq!(reader.owner, Some(1));
-        assert_eq!(reader.bookmarks, [0]);
-        assert_eq!(app.books.len(), 2);
+        let mut app = App::launch(data, root.join("config"), Some(second)).unwrap();
+        assert_eq!(app.displayed_theme(), theme::Theme::Nord);
+        assert!(app.reader.as_ref().unwrap().owner.is_none());
+        assert!(!app.poll_folders().unwrap());
+        assert!(app.folder_timeout().is_none());
+        app.reader.as_mut().unwrap().layout(40, 20, 1);
+        app.key(Char('b')).unwrap();
+        assert_eq!(app.reader.as_ref().unwrap().bookmarks, [0]);
+        assert!(app.key(event::KeyCode::Esc).unwrap());
         app.close().unwrap();
-        assert_eq!(app.browser.selected, 1);
+        assert_eq!(fs::read_to_string(library).unwrap(), "invalid json");
     }
 }

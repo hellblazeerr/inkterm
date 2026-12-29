@@ -20,7 +20,7 @@ Inkterm is a single Rust binary. [`main.rs`](../src/main.rs) configures the proc
 
 ## From file to screen
 
-1. `books::import` reads metadata and creates a thumbnail when a cover is available. The library stores the canonical path to the original file.
+1. The Library indexes one folder. `books::import` reads metadata and creates a thumbnail when a cover is available. History for other folders stays in `library.json`. Direct file launches skip this index, the scanner and cover creation, and use a reader without a Library owner.
 2. Opening a title calls `books::open`. It returns text, text with an outline and illustrations, or an ordered list of page identifiers.
 3. `Reader` restores the saved position. The UI supplies the available dimensions, and the reader determines page boundaries or comic spreads.
 4. Ratatui draws text and widgets. The graphics module draws half-block cells directly or sends Kitty commands after the text frame.

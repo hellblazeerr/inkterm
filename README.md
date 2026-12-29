@@ -21,11 +21,12 @@ cargo install inkterm
 Run `inkterm` to open the Library, or pass a file or folder:
 
 ```sh
-inkterm "My Book.epub"  # Open a book and resume reading
-inkterm ~/Books         # Watch a folder and its subfolders
+inkterm abc.txt         # Read temporarily
+inkterm "My Book.epub"  # Works with any supported document
+inkterm ~/Books         # Set the Library folder and scan its subfolders
 ```
 
-Press `Esc` to return to the Library or `q` to save and quit. Inkterm remembers [watched folders](docs/usage.md#watched-folders) across launches.
+Opening a file directly or through **Open With** starts a temporary reader. `Esc` or `q` exits without changing your Library, bookmarks or reading progress. To resume a book, run `inkterm` and select it from the Library. Inkterm remembers [one Library folder](docs/usage.md#watched-folders) across launches.
 
 If a dependency fails to build, try `cargo install inkterm --locked` to use the versions tested with the release. See [runtime requirements](#formats-and-requirements) for PDF, CBR and online support, or [Linux file managers](#linux-file-managers) to add **Open With → Inkterm**.
 
@@ -99,7 +100,7 @@ See the [catalog guide](docs/usage.md#z-library) for pagination and optional OPD
 
 | Key | Action |
 | --- | --- |
-| `a` / `r` | Import a file or folder / refresh the library |
+| `a` / `r` | Set the Library folder / refresh the Library |
 | `Enter` on a folder | List its [books and subfolders](docs/usage.md#folders-and-series) |
 | `M` | Move a book to a directory on disk |
 | `o` in Online | Open an OPDS catalog URL |

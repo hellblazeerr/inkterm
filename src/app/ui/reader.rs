@@ -223,12 +223,12 @@ pub(super) fn draw_reader(
     }
     if let Some(status) = r.search_status() {
         return format!(
-            "  {status} matches   n next   N previous   / find   / Enter clear   Esc back"
+            "  {status} matches   n next   N previous   / find   / Enter clear   Esc close"
         );
     }
     if r.width_mode() {
         return format!(
-            "  Width {}%   f fullscreen   b mark   B bookmarks   ↑↓ scroll   n/N page   w fit page   +/- zoom   2 spread   Esc back",
+            "  Width {}%   f fullscreen   b mark   B bookmarks   ↑↓ scroll   n/N page   w fit page   +/- zoom   2 spread   Esc close",
             r.zoom
         );
     }
@@ -250,6 +250,6 @@ pub(super) fn draw_reader(
         "/ find".into()
     };
     format!(
-        "  f fullscreen   b mark   B bookmarks   c {nav}   {toggle}   n/N next/prev   {tools}   Esc back"
+        "  f fullscreen   b mark   B bookmarks   c {nav}   {toggle}   n/N next/prev   {tools}   Esc close"
     )
 }

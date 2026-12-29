@@ -4,7 +4,9 @@
 
 ## Opening files
 
-`inkterm abc.epub` opens the book directly, restores its position and adds it to the Library if needed. Quote paths with spaces: `inkterm "Volume 2.cbz"`. Press `Esc` to return to the Library. Multiple paths or a directory open the Library after import.
+`inkterm abc.txt` opens a temporary reader at the beginning of the file. Quote paths with spaces: `inkterm "Volume 2.cbz"`. Bookmarks last only for this session. `Esc` in the normal reader or `q` exits. This also applies to **Open With** and to files already in the Library. Your saved theme still applies.
+
+Run `inkterm` and open a book from the Library to resume reading and save progress. Use `inkterm ~/Books` to select a different Library folder. Pass only one file or directory per launch.
 
 On Linux, follow the [desktop installation instructions](../README.md#linux-file-managers) to open ebooks, PDFs, comics, DOCX, Markdown, HTML and text files from a file manager. The installer records the executable path. Rerun it after moving the executable or changing terminal setups.
 
@@ -33,8 +35,8 @@ update-desktop-database "$data/applications"
 
 | Key | Action |
 | --- | --- |
-| `a` in Library | Enter or paste a file or folder path |
-| `r` in Library | Check saved files, repair missing or damaged covers and rescan watched folders |
+| `a` in Library | Set the Library folder |
+| `r` in Library | Check saved files, repair missing or damaged covers and rescan the Library folder |
 | `f` in Library | Show only [folders and series](#folders-and-series), or return home |
 | `M` on a book | Move the file to another directory |
 | `s` in Online | Search Project Gutenberg by title or author |
@@ -113,15 +115,15 @@ Press `/` from home or inside a folder to search across the library by title, fi
 
 **Organize files on disk.** Open a disk folder and press `N` to create a subfolder. To move a book, select it and press `M`. The prompt starts with its current directory. Append a subfolder name or edit the destination, then press `Enter`. Inkterm creates missing directories and preserves the filename, reading position and bookmarks. Moves require hard-link support on the same filesystem. Existing files are never overwritten.
 
-The folder list includes watched roots and parent directories of individually imported books outside those roots. Opening a directory imports supported files directly inside it and monitors it for the session. Open nested directories as needed. Press `a` to watch a folder across restarts.
+Moves are limited to destinations inside the Library folder.
 
 ## Watched folders
 
-Import a directory through `a` or a command-line path to watch it. Inkterm scans nested folders at launch and on refresh, skipping hidden directories and directory symlinks. It checks for directory changes every two seconds in the background. Importing an individual file does not watch its parent.
+Press `a` or run `inkterm ~/Documents` to choose one Library folder. Inkterm scans its subfolders at launch and on refresh, skipping hidden directories and symlinks. It checks for changes every two seconds in the background. Any supported file placed inside this folder can appear in the Library on the next scan, independently of temporary reading.
 
-At startup and when you press `r`, Inkterm checks every saved path, including single imports and downloads. Missing files lose their library entry, reading position and bookmarks. Permission errors leave entries intact. Connect removable drives before starting Inkterm or refreshing.
+At startup and when you press `r`, Inkterm checks saved paths inside the active folder. Missing files lose their library entry, reading position and bookmarks. Permission errors leave entries intact. Connect removable drives before starting Inkterm or refreshing.
 
-For folders imported before this feature, add the folder again once. The theme and folder list are stored in `settings.json` beside `library.json`. Remove a folder from the `folders` array while the app is closed to stop watching it.
+Switching folders leaves your files and saved history in place. Switch back to see previous progress. Older configurations use the first entry from `folders`; the next settings save stores the active path as `folder` in `settings.json`.
 
 ## Online catalogs
 
@@ -151,6 +153,6 @@ Enter a query to search, or submit an empty query to browse. The URL is stored i
 
 Library metadata and covers live in the OS local data directory (`$XDG_DATA_HOME/inkterm` or `~/.local/share/inkterm` on Linux). Local imports reference the original files. Positions are saved on leaving the reader. Bookmarks are saved when you add or remove them.
 
-With one watched folder, new downloads go there. With zero or multiple folders, they go to the app data directory. To choose a destination explicitly, close Inkterm and add `"download_dir": "~/Documents/Books"` to `settings.json` beside `library.json`, keeping the other fields. Use an absolute path or `~/`. The setting applies to Gutenberg, OPDS, Z-Library and direct URLs. Existing books stay where they are.
+New downloads go to the Library folder, or the app data directory if no folder is selected. To override this, close Inkterm and add `"download_dir": "~/Documents/Books"` to `settings.json` beside `library.json`, keeping the other fields. Use an absolute path or `~/`. Downloads outside the active folder stay on disk and can be read temporarily, but only files in the active folder appear in the Library.
 
 Upgrading from tuiRead? Inkterm continues using each existing `tuiread` data or config directory if its `inkterm` counterpart is absent. The old `TUIREAD_KITTY` and `TUIREAD_ZLIB_OPDS` variables remain valid when their `INKTERM_` equivalents are unset.

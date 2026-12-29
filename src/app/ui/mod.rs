@@ -70,7 +70,7 @@ impl App {
             self.grid(f, body, p);
             match self.browser.location() {
                 Entry::Root => {
-                    "  Enter open   / search all   f folders   M move   a import   r refresh"
+                    "  Enter open   / search all   f folders   M move   a set folder   r refresh"
                 }
                 Entry::Disk(_) => {
                     "  Enter open   / search all   N folder   M move   r refresh   Esc back"
@@ -107,6 +107,9 @@ impl App {
         let mut head = vec!["  Inkterm   ".fg(p.accent).bold()];
         if let Some(r) = &self.reader {
             head.push(clean(&r.title).bold());
+            if self.standalone {
+                head.push(" · Temporary".fg(p.muted));
+            }
         } else {
             head.extend([
                 tab(" Library ", !self.online),
@@ -134,7 +137,7 @@ impl App {
             let label = match prompt {
                 Prompt::NewFolder => "New disk folder",
                 Prompt::MoveFile => "Move file to directory",
-                Prompt::Import => "File or directory",
+                Prompt::LibraryFolder => "Set Library folder",
                 Prompt::Feed => "OPDS feed URL",
                 Prompt::Search => "Gutenberg search",
                 Prompt::Url => "Download URL",
@@ -209,7 +212,7 @@ impl App {
         if count == 0 {
             let empty = match self.browser.location() {
                 Entry::Disk(path) => Some((folder_name(path), "No books or subfolders")),
-                Entry::Folders => Some(("Folders".into(), "a  Import a folder")),
+                Entry::Folders => Some(("Folders".into(), "a  Set Library folder")),
                 _ => None,
             };
             if let Some((heading, hint)) = empty {
@@ -224,7 +227,7 @@ impl App {
             for (i, s) in [
                 "Your library is empty",
                 "",
-                "a   Import a file or folder",
+                "a   Set Library folder",
                 "Tab   Browse online books",
             ]
             .iter()

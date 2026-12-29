@@ -35,11 +35,11 @@ On Linux, use a temporary library to try local changes without modifying your us
 
 ```sh
 test_data="$(mktemp -d)"
-XDG_DATA_HOME="$test_data/data" XDG_CONFIG_HOME="$test_data/config" cargo run --release --locked -- docs/usage.md
+XDG_DATA_HOME="$test_data/data" XDG_CONFIG_HOME="$test_data/config" cargo run --release --locked -- docs
 XDG_DATA_HOME="$test_data/data" XDG_CONFIG_HOME="$test_data/config" INKTERM_KITTY=0 cargo run --release --locked
 ```
 
-In the first session, turn a page, add a bookmark and quit. In the second session, check the saved position and bookmark. For rendering changes, also try an illustrated book in a direct Kitty session and with `INKTERM_KITTY=0`. Check a resize, then switch between single-page and two-page views.
+In the first session, open `usage.md` from the Library, turn a page, add a bookmark and quit. In the second session, reopen it and check the saved position and bookmark. For rendering changes, also try an illustrated book in a direct Kitty session and with `INKTERM_KITTY=0`. Check a resize, then switch between single-page and two-page views.
 
 ## Reporting issues
 
